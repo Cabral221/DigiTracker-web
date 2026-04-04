@@ -1,11 +1,14 @@
-import { useState } from 'react'; // Crucial : l'import de useState
+import React, { useState } from 'react'; // Crucial : l'import de useState
 import { useDispatch, useSelector } from 'react-redux';
 import { useNavigate } from 'react-router-dom'; // Pour l'historique et l'édition
 import {
   List, ListItem, ListItemText, ListItemIcon, Divider,
   Typography, ListItemButton, Badge, Box, Button, IconButton, Tooltip, Stack,
-  Dialog, DialogTitle, DialogContent, DialogActions
+  Dialog, DialogTitle, DialogContent, DialogActions,
+  Collapse // Importé pour l'accordéon
 } from '@mui/material';
+import ExpandLess from '@mui/icons-material/ExpandLess'; // Pour l'accordéon
+import ExpandMore from '@mui/icons-material/ExpandMore'; // Pour l'accordéon
 import DeleteIcon from '@mui/icons-material/Delete';
 import PowerSettingsNewIcon from '@mui/icons-material/PowerSettingsNew';
 import HistoryIcon from '@mui/icons-material/History';
@@ -17,6 +20,32 @@ import { devicesActions } from '../store';
 const useStyles = makeStyles()((theme) => ({
   list: { height: '100%', width: '100%', overflow: 'auto' },
   header: { padding: theme.spacing(2), backgroundColor: theme.palette.background.default },
+  nested: {
+    paddingLeft: theme.spacing(4),
+    paddingTop: 0,
+    paddingBottom: 0,
+    minHeight: '36px', // Hauteur très basse pour gérer les grandes listes
+    backgroundColor: '#09cc8b', // Gris très clair "pro"
+    borderBottom: `1px solid ${theme.palette.divider}`,
+    '&:hover': {
+      backgroundColor: '#ececec',
+    },
+  },
+  busName: {
+    fontSize: '0.85rem',
+    fontWeight: 500,
+    color: '#333333', // On force le texte en foncé pour la lisibilité
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    marginLeft: theme.spacing(1),
+  },
+  busStatus: {
+    fontSize: '0.75rem',
+    color: '#666', // Gris intermédiaire
+    marginLeft: 'auto', // Pousse le statut tout à droite
+    paddingRight: theme.spacing(1),
+  },
   lineBadge: {
     '& .MuiBadge-badge': {
       right: -10, top: 13,
@@ -35,6 +64,17 @@ const DeviceList = ({ devices = [], groups: externalGroups }) => {
   const [selectedDevice, setSelectedDevice] = useState(null);
   const [confirmEngine, setConfirmEngine] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [openGroups, setOpenGroups] = useState([]); // État pour l'accordéon
+
+  // --- LOGIQUE ACCORDÉON ---
+  const handleToggleGroup = (groupId) => {
+    // 1. On gère l'ouverture/fermeture de l'accordéon
+    setOpenGroups((prev) =>
+      prev.includes(groupId) ? prev.filter(id => id !== groupId) : [...prev, groupId]
+    );
+    // 2. ON UTILISE ENFIN LA FONCTION DE FILTRE (Pour la carte)
+    handleLineClick(groupId);
+  };
 
   // --- LOGIQUE COMMANDE MOTEUR ---
   const handleEngineClick = (e, device) => {
@@ -112,26 +152,6 @@ const DeviceList = ({ devices = [], groups: externalGroups }) => {
       <Divider />
 
       <List>
-        {/* Rendu des Groupes (Lignes de bus) */}
-        {groupsArray.map((group) => {
-          const busInLine = devices.filter(d => d.groupId === group.id);
-          const activeCount = busInLine.filter(d => d.status === 'online').length;
-          return (
-            <ListItem key={group.id} disablePadding divider>
-              <ListItemButton onClick={() => handleLineClick(group.id)} sx={{ py: 2 }}>
-                <ListItemIcon>
-                  <Badge badgeContent={activeCount} color="secondary" className={classes.lineBadge}>
-                    <DirectionsBusIcon fontSize="large" color="primary" />
-                  </Badge>
-                </ListItemIcon>
-                <ListItemText
-                  primary={<Typography sx={{ fontWeight: 500 }}>{group.name}</Typography>}
-                  secondary={`${busInLine.length} bus affectés`}
-                />
-              </ListItemButton>
-            </ListItem>
-          );
-        })}
 
         {/* Rendu des Appareils Personnels (Avec Boutons) */}
         {personalDevices.map((device) => (
@@ -158,6 +178,61 @@ const DeviceList = ({ devices = [], groups: externalGroups }) => {
             </ListItemButton>
           </ListItem>
         ))}
+
+        {/* Rendu des Groupes (Lignes de bus avec Accordéon) */}
+        {groupsArray.map((group) => {
+          const busInLine = devices.filter(d => d.groupId === group.id);
+          const activeCount = busInLine.filter(d => d.status === 'online').length;
+          const isOpen = openGroups.includes(group.id);
+
+          return (
+            <React.Fragment key={group.id}>
+              <ListItem disablePadding divider>
+                <ListItemButton onClick={() => handleToggleGroup(group.id)} sx={{ py: 2 }}>
+                  <ListItemIcon>
+                    <Badge badgeContent={activeCount} color="secondary" className={classes.lineBadge}>
+                      <DirectionsBusIcon fontSize="large" color="primary" />
+                    </Badge>
+                  </ListItemIcon>
+                  <ListItemText
+                    primary={<Typography sx={{ fontWeight: 500 }}>{group.name}</Typography>}
+                    secondary={`${busInLine.length} bus affectés`}
+                  />
+                  {isOpen ? <ExpandLess /> : <ExpandMore />}
+                </ListItemButton>
+              </ListItem>
+
+              <Collapse in={isOpen} timeout="auto" unmountOnExit>
+                <List component="div" disablePadding dense>
+                  {busInLine.map((bus) => (
+                    <ListItemButton
+                      key={bus.id}
+                      className={classes.nested}
+                      onClick={() => dispatch(devicesActions.selectId(bus.id))}
+                    >
+                      {/* 1. ICON (Petit bus) */}
+                      <DirectionsBusIcon
+                        sx={{ fontSize: '1rem' }}
+                        color={bus.status === 'online' ? "success" : "disabled"}
+                      />
+
+                      {/* 2. NOM DU BUS */}
+                      <Typography className={classes.busName}>
+                        {bus.name}
+                      </Typography>
+
+                      {/* 3. STATUS (À droite) */}
+                      <Typography className={classes.busStatus}>
+                        {bus.status === 'online' ? '● En ligne' : '○ Hors ligne'}
+                      </Typography>
+                    </ListItemButton>
+                  ))}
+                </List>
+              </Collapse>
+            </React.Fragment>
+          );
+        })}
+
       </List>
 
       {/* --- MODALES DE CONFIRMATION --- */}
