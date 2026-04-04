@@ -34,10 +34,13 @@ const App = () => {
 
   const desktop = useMediaQuery(theme.breakpoints.up('md'));
 
-  const newServer = useSelector((state) => state.session.server.newServer);
-  const termsUrl = useSelector((state) => state.session.server.attributes.termsUrl);
-  const user = useSelector((state) => state.session.user);
-  const initialized = useSelector((state) => state.session.initialized); // On récupère l'état d'initialisation
+  const server = useSelector((state) => state.session.server);
+  const user = useSelector((state) => state.session.user); // Récupération essentielle de l'utilisateur
+  const newServer = server?.newServer || false;
+  const termsUrl = server?.attributes?.termsUrl || null;
+
+  // On récupère l'état d'initialisation
+  const initialized = useSelector((state) => state.session.initialized);
 
   const acceptTerms = useCatch(async () => {
     const response = await fetchOrThrow(`/api/users/${user.id}`, {
@@ -53,12 +56,20 @@ const App = () => {
     const isPublicPage = [
       '/login', '/register', '/terms', '/privacy', '/reset-password'
     ].includes(pathname);
-    
-    // Note : '/offres' est retiré d'ici car on veut que l'API de session 
+
+    // Note : '/offres' est retiré d'ici car on veut que l'API de session
     // soit vérifiée AVANT d'y accéder.
 
     if (!user) {
       try {
+        // Optionnel : On s'assure d'avoir les données serveur si elles manquent
+        if (!server) {
+          const serverResponse = await fetch('/api/server');
+          if (serverResponse.ok) {
+            dispatch(sessionActions.updateServer(await serverResponse.json()));
+          }
+        }
+
         const response = await fetch('/api/session');
         if (response.ok) {
           const userData = await response.json();
@@ -77,7 +88,7 @@ const App = () => {
     } else {
       dispatch(sessionActions.setInitialized());
     }
-  }, [[pathname, navigate, dispatch]]);
+  }, [pathname, navigate, dispatch, user, newServer, server]); // Correction du tableau de dépendances (plat)
 
   // --- LE CHANGEMENT CRITIQUE EST ICI ---
   // Si on n'est pas initialisé, on affiche le loader.
@@ -86,13 +97,13 @@ const App = () => {
     return (<Loader />);
   }
 
-  // Si on est initialisé mais qu'on n'a pas d'utilisateur, 
+  // Si on est initialisé mais qu'on n'a pas d'utilisateur,
   // on laisse passer le rendu pour que les routes comme /offres dans Navigation.jsx fonctionnent.
   if (!user) {
-    return <Outlet />; 
+    return <Outlet />;
   }
 
-  if (termsUrl && !user.attributes.termsAccepted) {
+  if (termsUrl && !user.attributes?.termsAccepted) {
     return (
       <TermsDialog
         open
